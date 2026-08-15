@@ -1,0 +1,18 @@
+{{/*
+The consumer's deployment gate and deployment record.
+
+For a consumer, `can-i-deploy` asks: has every provider I depend on verified
+the contract this exact version publishes — and is a verified provider version
+actually live in this environment? A consumer that ships expecting a field the
+deployed provider does not send yet is the classic broken deploy, and this is
+where it gets stopped.
+
+A consequence worth understanding: on a brand-new environment this gate refuses
+the consumer until the provider has been deployed and recorded. That is not a
+bug, it is the correct answer — and it is why providers deploy first.
+*/}}
+{{ include "pactGate.secret" . }}
+---
+{{ include "pactGate.canIDeployJob" . }}
+---
+{{ include "pactGate.recordDeploymentJob" . }}

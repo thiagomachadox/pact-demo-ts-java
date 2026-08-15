@@ -1,0 +1,117 @@
+# =============================================================================
+# Local Pact demo stack
+# =============================================================================
+#
+#   docker compose up -d                       broker only (fast, no builds)
+#   docker compose --profile apps up -d --build   broker + both services
+#
+# The broker has no profile so it always starts: it is the piece you need for
+# every exercise. The two services sit behind the `apps` profile because most
+# of the contract-testing workflow never runs them — that is the whole point.
+
+name: pact-demo
+
+services:
+  # ---- Pact Broker storage --------------------------------------------------
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: pact_broker
+      POSTGRES_PASSWORD: pact_broker
+      POSTGRES_DB: pact_broker
+    volumes:
+      - broker-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pact_broker -d pact_broker"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  # ---- The Pact Broker ------------------------------------------------------
+  # The system of record for contracts and verification results. Everything
+  # else in this repo is a client of it.
+  pact-broker:
+    image: pactfoundation/pact-broker:2.142.0-pactbroker2.120.0
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "${PACT_BROKER_PORT:-9292}:9292"
+    environment:
+      PACT_BROKER_PORT: "9292"
+      PACT_BROKER_DATABASE_ADAPTER: postgres
+      PACT_BROKER_DATABASE_HOST: postgres
+      PACT_BROKER_DATABASE_PORT: "5432"
+      PACT_BROKER_DATABASE_NAME: pact_broker
+      PACT_BROKER_DATABASE_USERNAME: pact_broker
+      PACT_BROKER_DATABASE_PASSWORD: pact_broker
+
+      # Demo credentials. A real broker gets a token and TLS; these are in git
+      # precisely because they must never be reused anywhere that matters.
+      PACT_BROKER_BASIC_AUTH_USERNAME: pact
+      PACT_BROKER_BASIC_AUTH_PASSWORD: pact
+      # Lets you browse the UI without logging in. Writes still need auth.
+      PACT_BROKER_ALLOW_PUBLIC_READ: "true"
+      PACT_BROKER_PUBLIC_HEARTBEAT: "true"
+
+      # The broker stamps a base URL into every HAL link it returns, and the
+      # Pact CLI *follows those links*. The broker is reached under several
+      # names — "localhost:9292" from your shell, "pact-broker:9292" from a
+      # container on this network, "host.docker.internal:9292" from a CLI
+      # container talking to the host's published port — so every one must be
+      # listed. Miss one and the CLI dutifully follows a link it cannot reach,
+      # failing with a baffling ECONNREFUSED to localhost.
+      #
+      # It is a space-separated allow-list; the broker echoes back whichever
+      # entry matches the request's Host header.
+      PACT_BROKER_BASE_URL: "http://localhost:${PACT_BROKER_PORT:-9292} http://pact-broker:9292 http://host.docker.internal:${PACT_BROKER_PORT:-9292}"
+      PACT_BROKER_LOG_LEVEL: INFO
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9292/diagnostic/status/heartbeat >/dev/null || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+    restart: unless-stopped
+
+  # ---- The provider ---------------------------------------------------------
+  product-service:
+    profiles: ["apps"]
+    build:
+      context: ./services/product-service
+      target: runtime
+    image: pact-demo/product-service:${IMAGE_TAG:-dev}
+    ports:
+      - "8080:8080"
+    environment:
+      PORT: "8080"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/actuator/health/liveness >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 40s
+    restart: unless-stopped
+
+  # ---- The consumer ---------------------------------------------------------
+  orders-web:
+    profiles: ["apps"]
+    build:
+      context: ./services/orders-web
+      target: runtime
+    image: pact-demo/orders-web:${IMAGE_TAG:-dev}
+    depends_on:
+      product-service:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+    environment:
+      PORT: "3000"
+      # Service name, not localhost: compose gives every service a DNS entry
+      # on the shared network. This mirrors how the Helm chart wires them.
+      PRODUCT_SERVICE_URL: http://product-service:8080
+    restart: unless-stopped
+
+volumes:
+  broker-db:

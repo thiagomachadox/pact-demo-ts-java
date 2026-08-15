@@ -1,0 +1,38 @@
+# --- JavaScript / Bun -------------------------------------------------------
+node_modules
+dist
+out
+*.tgz
+coverage
+*.lcov
+*.tsbuildinfo
+
+# --- Java / Gradle ----------------------------------------------------------
+.gradle
+build/
+!charts/**/build/
+bin/
+
+# --- Pact -------------------------------------------------------------------
+# Generated contracts. They are build output: the broker is the source of
+# truth, not the repo. Kept out of git so nobody hand-edits a contract.
+services/orders-web/pacts/
+pacts/
+logs/
+pact.log
+
+# --- Environment ------------------------------------------------------------
+.env
+.env.local
+.env.*.local
+
+# --- Editors / OS -----------------------------------------------------------
+.idea
+.DS_Store
+*.swp
+.demo-backup/
+
+# --- Helm -------------------------------------------------------------------
+# Packaged copies of the local library chart, produced by `helm dependency
+# build`. Chart.lock IS committed; these tarballs are rebuildable output.
+charts/*/charts/*.tgz

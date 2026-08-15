@@ -1,0 +1,7 @@
+node_modules
+pacts
+.git
+Dockerfile
+.dockerignore
+README.md
+*.log

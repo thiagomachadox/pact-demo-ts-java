@@ -1,0 +1,159 @@
+{{- $fullname := include "pactBroker.fullname" . -}}
+{{- $pgName := include "pactBroker.postgresName" . -}}
+{{- $baseUrls := concat (list (printf "http://%s:%v" $fullname .Values.service.port) "http://localhost:9292") .Values.extraBaseUrls -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullname }}
+  labels:
+    {{- include "pactBroker.labels" . | nindent 4 }}
+    app.kubernetes.io/component: broker
+spec:
+  type: {{ .Values.service.type }}
+  ports:
+    - port: {{ .Values.service.port }}
+      targetPort: http
+      protocol: TCP
+      name: http
+  selector:
+    {{- include "pactBroker.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: broker
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}
+  labels:
+    {{- include "pactBroker.labels" . | nindent 4 }}
+    app.kubernetes.io/component: broker
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "pactBroker.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: broker
+  template:
+    metadata:
+      labels:
+        {{- include "pactBroker.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: broker
+    spec:
+      # The broker runs database migrations at boot and crash-loops if Postgres
+      # is not accepting connections yet. Waiting turns a noisy restart loop
+      # into an orderly startup.
+      initContainers:
+        - name: wait-for-postgres
+          image: "{{ .Values.postgres.image.repository }}:{{ .Values.postgres.image.tag }}"
+          command:
+            - sh
+            - -c
+            - |
+              until pg_isready -h {{ $pgName }} -p 5432 -U {{ .Values.postgres.username | quote }}; do
+                echo "waiting for postgres..."
+                sleep 2
+              done
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+      containers:
+        - name: pact-broker
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 9292
+          env:
+            - name: PACT_BROKER_PORT
+              value: "9292"
+            - name: PACT_BROKER_DATABASE_ADAPTER
+              value: postgres
+            - name: PACT_BROKER_DATABASE_HOST
+              value: {{ $pgName }}
+            - name: PACT_BROKER_DATABASE_PORT
+              value: "5432"
+            - name: PACT_BROKER_DATABASE_NAME
+              value: {{ .Values.postgres.database | quote }}
+            - name: PACT_BROKER_DATABASE_USERNAME
+              value: {{ .Values.postgres.username | quote }}
+            - name: PACT_BROKER_DATABASE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $pgName }}
+                  key: POSTGRES_PASSWORD
+            - name: PACT_BROKER_BASIC_AUTH_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "pactBroker.authSecretName" . }}
+                  key: username
+            - name: PACT_BROKER_BASIC_AUTH_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "pactBroker.authSecretName" . }}
+                  key: password
+            - name: PACT_BROKER_ALLOW_PUBLIC_READ
+              value: {{ .Values.allowPublicRead | quote }}
+            - name: PACT_BROKER_PUBLIC_HEARTBEAT
+              value: "true"
+            # The broker stamps a base URL into every HAL link it returns, and
+            # the Pact CLI *follows those links*. The broker is reached by more
+            # than one name — the Service from inside the cluster, localhost via
+            # `kubectl port-forward` — so every one must be in this list. Miss
+            # one and clients dutifully follow a link they cannot resolve, which
+            # surfaces as a baffling connection-refused to localhost.
+            - name: PACT_BROKER_BASE_URL
+              value: {{ join " " $baseUrls | quote }}
+            - name: PACT_BROKER_LOG_LEVEL
+              value: {{ .Values.logLevel | quote }}
+          readinessProbe:
+            httpGet:
+              path: /diagnostic/status/heartbeat
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 5
+            failureThreshold: 30
+          livenessProbe:
+            httpGet:
+              path: /diagnostic/status/heartbeat
+              port: http
+            initialDelaySeconds: 90
+            periodSeconds: 20
+            failureThreshold: 5
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+{{- if .Values.ingress.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $fullname }}
+  labels:
+    {{- include "pactBroker.labels" . | nindent 4 }}
+  {{- with .Values.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .Values.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  rules:
+    - host: {{ .Values.ingress.host }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $fullname }}
+                port:
+                  number: {{ .Values.service.port }}
+{{- end }}

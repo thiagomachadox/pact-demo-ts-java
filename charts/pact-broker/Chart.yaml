@@ -1,0 +1,12 @@
+apiVersion: v2
+name: pact-broker
+description: >-
+  The Pact Broker and its Postgres database. Deployed as its own release,
+  because a broker is shared infrastructure that outlives any single service —
+  and because a release cannot gate itself on a broker it has not created yet.
+type: application
+version: 1.0.0
+appVersion: "2.120.0"
+keywords:
+  - pact
+  - contract-testing

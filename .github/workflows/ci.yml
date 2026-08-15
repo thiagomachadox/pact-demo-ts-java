@@ -1,0 +1,132 @@
+# =============================================================================
+# CI — the fast checks, no broker required
+# =============================================================================
+#
+# Everything here runs offline against a contract file on disk. It is the loop
+# you want on every push: seconds, not minutes, and no shared infrastructure to
+# be flaky. The full broker round trip lives in contract-lifecycle.yml.
+
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  consumer:
+    name: Consumer contract tests (TypeScript)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.9"
+
+      - name: Install dependencies
+        working-directory: services/orders-web
+        run: bun install --frozen-lockfile
+
+      - name: Unit tests
+        working-directory: services/orders-web
+        run: bun run test:unit
+
+      - name: Contract tests
+        working-directory: services/orders-web
+        run: bun run test:pact
+
+      # The contract is build output. Handing it to the provider job as an
+      # artifact keeps the two jobs independent while still letting the
+      # provider verify what this exact commit produces.
+      - name: Upload the contract
+        uses: actions/upload-artifact@v4
+        with:
+          name: pacts
+          path: services/orders-web/pacts/
+          if-no-files-found: error
+          retention-days: 7
+
+  provider:
+    name: Provider verification (Java)
+    runs-on: ubuntu-latest
+    needs: consumer
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Fetch the contract produced by the consumer job
+        uses: actions/download-artifact@v4
+        with:
+          name: pacts
+          path: services/orders-web/pacts/
+
+      - name: Unit tests
+        working-directory: services/product-service
+        run: ./gradlew test
+
+      # Replays every interaction against a real Spring Boot instance. This is
+      # the check that fails when someone renames a field.
+      - name: Verify the contract
+        working-directory: services/product-service
+        run: ./gradlew pactVerifyLocal
+
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: provider-test-reports
+          path: services/product-service/build/reports/tests/
+          retention-days: 7
+
+  charts:
+    name: Helm charts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.16.3
+
+      - name: Lint and render every chart
+        run: |
+          for c in product-service orders-web; do
+            (cd "charts/$c" && helm dependency build)
+          done
+          for c in pact-broker product-service orders-web; do
+            helm lint "charts/$c"
+            helm template "$c" "charts/$c" > /dev/null
+          done
+          echo "All charts lint and render cleanly."
+
+  images:
+    name: Container images
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        service: [orders-web, product-service]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build ${{ matrix.service }}
+        uses: docker/build-push-action@v6
+        with:
+          context: services/${{ matrix.service }}
+          target: runtime
+          push: false
+          tags: pact-demo/${{ matrix.service }}:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

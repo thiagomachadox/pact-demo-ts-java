@@ -1,0 +1,14 @@
+apiVersion: v2
+name: orders-web
+description: >-
+  The TypeScript (Bun) consumer — prices orders using the product catalogue.
+  Deployed as its own release, gated on the provider having verified the
+  contract this version publishes.
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
+
+dependencies:
+  - name: pact-contract-gate
+    version: 1.0.0
+    repository: "file://../pact-contract-gate"

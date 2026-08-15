@@ -1,0 +1,93 @@
+# =============================================================================
+# Reference deployment pipeline
+# =============================================================================
+#
+# Not runnable as-is: it needs a real broker and a real cluster. It is here as
+# the shape to copy, and it is deliberately explicit about the ordering that
+# makes contract testing actually protect anything:
+#
+#   1. can-i-deploy         ask before you act
+#   2. deploy               only if the answer was yes
+#   3. record-deployment    tell the broker what is now live
+#
+# Step 3 is the one teams forget. Without it the broker's picture of the
+# environment is empty, and every future can-i-deploy answer is computed from
+# nothing.
+#
+# The Helm charts run steps 1 and 3 themselves, as pre-install and post-install
+# hooks — so a `helm upgrade` is already gated even if a human runs it by hand.
+# The explicit job below is for pipelines that deploy some other way.
+
+name: Deploy (reference)
+
+on:
+  workflow_dispatch:
+    inputs:
+      service:
+        description: Which application to deploy
+        type: choice
+        options: [product-service, orders-web]
+        required: true
+      environment:
+        description: Target environment
+        type: choice
+        options: [test, production]
+        default: production
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy ${{ inputs.service }} to ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+
+    env:
+      PACT_BROKER_BASE_URL: ${{ vars.PACT_BROKER_BASE_URL }}
+      # Prefer a token over basic auth for any broker that is not on a laptop.
+      PACT_BROKER_TOKEN: ${{ secrets.PACT_BROKER_TOKEN }}
+      DEPLOY_ENVIRONMENT: ${{ inputs.environment }}
+      GIT_COMMIT: ${{ github.sha }}
+      K8S_NAMESPACE: pact-demo
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.16.3
+
+      # ---- 1. Ask -------------------------------------------------------
+      # Fails the job — before anything is touched — when this version would
+      # break something already running in the target environment.
+      - name: Can I deploy?
+        run: ./scripts/can-i-deploy.sh "${{ inputs.service }}" "$GIT_COMMIT" "$DEPLOY_ENVIRONMENT"
+
+      # ---- 2. Deploy ----------------------------------------------------
+      # Configure cluster credentials here (azure/aws-actions/google-github-
+      # actions/…). Left out because it is entirely specific to where you run.
+      - name: Configure cluster access
+        run: |
+          echo "TODO - authenticate to your cluster here"
+
+      - name: Helm upgrade
+        run: |
+          cd "charts/${{ inputs.service }}" && helm dependency build && cd -
+          helm upgrade --install "${{ inputs.service }}" "charts/${{ inputs.service }}" \
+            --namespace "$K8S_NAMESPACE" --create-namespace \
+            --set image.registry="${{ vars.IMAGE_REGISTRY }}" \
+            --set image.tag="$GIT_COMMIT" \
+            --set appVersion="$GIT_COMMIT" \
+            --set environment="$DEPLOY_ENVIRONMENT" \
+            --set pactBroker.url="$PACT_BROKER_BASE_URL" \
+            --set pactBroker.existingSecret=pact-broker-credentials \
+            --wait --timeout 10m
+
+      # ---- 3. Tell the broker -------------------------------------------
+      # The chart's post-install hook already does this. Kept here (and made
+      # idempotent by the broker) so the pattern is visible even if you strip
+      # the hooks out.
+      - name: Record the deployment
+        run: ./scripts/record-deployment.sh "${{ inputs.service }}" "$GIT_COMMIT" "$DEPLOY_ENVIRONMENT"

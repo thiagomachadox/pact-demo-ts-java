@@ -1,0 +1,6 @@
+dependencies:
+- name: pact-contract-gate
+  repository: file://../pact-contract-gate
+  version: 1.0.0
+digest: sha256:ca853905fb2739ef4202b4af7fe895955a3376e274610149a3f170e7fe97955f
+generated: "2026-08-11T22:34:45.16245+01:00"

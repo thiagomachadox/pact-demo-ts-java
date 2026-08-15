@@ -1,0 +1,76 @@
+# =============================================================================
+# product-service — the Pact provider
+# =============================================================================
+
+fullnameOverride: ""
+
+image:
+  # Set to your registry for a real cluster, e.g. ghcr.io/acme/
+  registry: ""
+  repository: pact-demo/product-service
+  tag: dev
+  # Images are side-loaded into kind rather than pulled, so this must not be
+  # Always or the kubelet will try to fetch them and fail.
+  pullPolicy: IfNotPresent
+
+# The version being deployed.
+#
+# This is the exact string `can-i-deploy` asks the broker about, so it MUST
+# match the version the verification results were published under — normally
+# the git SHA. Deploying "v2" while the broker only knows "v1" does not mean
+# "unverified", it means "never heard of it", and the gate will refuse.
+appVersion: dev-local
+
+# The broker environment this release represents.
+environment: production
+
+# Name used in the broker. Must match @Provider("...") in the verification test.
+pacticipantName: product-service
+
+pactBroker:
+  # Matches a broker installed as `helm install pact-broker charts/pact-broker`
+  # in the same namespace.
+  url: http://pact-broker:9292
+  username: pact
+  password: pact
+  # Name of an existing Secret with `username` and `password` keys. Use this
+  # for anything beyond a laptop.
+  existingSecret: ""
+  cliImage: pactfoundation/pact-cli:1.5.0.5
+
+# The deployment gate: a pre-install hook that fails the release when the
+# broker says this version is not safe.
+contractGate:
+  enabled: true
+  # How long to keep asking while the broker answers "unknown" — which is what
+  # it says when a verification is still running in CI.
+  retryWhileUnknown: 12
+  retryInterval: 10
+  activeDeadlineSeconds: 600
+
+recordDeployment:
+  enabled: true
+  activeDeadlineSeconds: 300
+
+replicaCount: 2
+
+service:
+  type: ClusterIP
+  port: 8080
+
+resources:
+  requests:
+    cpu: 200m
+    memory: 384Mi
+  limits:
+    memory: 768Mi
+
+# The JVM sizes its heap from the cgroup limit, not the host's RAM.
+javaOpts: "-XX:MaxRAMPercentage=75 -XX:+UseContainerSupport"
+
+logLevel: INFO
+
+podAnnotations: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}

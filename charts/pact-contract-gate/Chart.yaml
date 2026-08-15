@@ -1,0 +1,10 @@
+apiVersion: v2
+name: pact-contract-gate
+description: >-
+  A Helm library chart providing the contract-testing deployment gate: a
+  pre-install hook that runs `pact-broker can-i-deploy` and aborts the release
+  if the answer is no, plus a post-install hook that records the deployment.
+  Shared by every service chart so the gate behaves identically for all of them.
+# A library chart renders nothing on its own; it only exports named templates.
+type: library
+version: 1.0.0

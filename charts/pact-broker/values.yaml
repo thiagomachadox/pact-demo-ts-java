@@ -1,0 +1,67 @@
+# =============================================================================
+# pact-broker — the contract system of record
+# =============================================================================
+
+fullnameOverride: ""
+
+image:
+  repository: pactfoundation/pact-broker
+  tag: 2.142.0-pactbroker2.120.0
+  pullPolicy: IfNotPresent
+
+replicaCount: 1
+
+service:
+  type: ClusterIP
+  port: 9292
+
+auth:
+  username: pact
+  password: pact
+  # Name of an existing Secret with `username` and `password` keys. Use this
+  # for anything beyond a laptop — the values above end up in the release.
+  existingSecret: ""
+
+# Lets the broker UI be browsed without credentials. Writes always need auth.
+allowPublicRead: true
+
+# Extra hostnames the broker should accept and advertise in its HAL links.
+# The in-cluster Service name and localhost (for `kubectl port-forward`) are
+# always included; add an ingress host here if you enable one.
+extraBaseUrls: []
+
+ingress:
+  enabled: false
+  className: ""
+  host: pact-broker.local
+  annotations: {}
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    memory: 1Gi
+
+logLevel: INFO
+
+postgres:
+  image:
+    repository: postgres
+    tag: 16-alpine
+    pullPolicy: IfNotPresent
+  database: pact_broker
+  username: pact_broker
+  password: pact_broker
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
+  persistence:
+    # Off by default so the chart installs on any cluster, with or without a
+    # default StorageClass. Turn it on to keep contract history across restarts.
+    enabled: false
+    size: 2Gi
+    storageClass: ""

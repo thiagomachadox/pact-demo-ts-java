@@ -1,0 +1,60 @@
+# =============================================================================
+# orders-web — the Pact consumer
+# =============================================================================
+
+fullnameOverride: ""
+
+image:
+  registry: ""
+  repository: pact-demo/orders-web
+  tag: dev
+  pullPolicy: IfNotPresent
+
+# The version being deployed. Must match the version the contract was published
+# under — see the note in charts/product-service/values.yaml.
+appVersion: dev-local
+
+environment: production
+
+# Name used in the broker. Must match `consumer:` in the Pact consumer test.
+pacticipantName: orders-web
+
+pactBroker:
+  url: http://pact-broker:9292
+  username: pact
+  password: pact
+  existingSecret: ""
+  cliImage: pactfoundation/pact-cli:1.5.0.5
+
+contractGate:
+  enabled: true
+  retryWhileUnknown: 12
+  retryInterval: 10
+  activeDeadlineSeconds: 600
+
+recordDeployment:
+  enabled: true
+  activeDeadlineSeconds: 300
+
+replicaCount: 2
+
+service:
+  type: ClusterIP
+  port: 3000
+
+# Where to find the provider. Service DNS, matching a product-service installed
+# as its own release in the same namespace.
+productServiceUrl: http://product-service:8080
+productServiceTimeoutMs: 3000
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    memory: 256Mi
+
+podAnnotations: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}

@@ -1,0 +1,12 @@
+{
+  "name": "pact-contract-testing",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A hands-on, fully dockerised Pact contract-testing demo: TypeScript consumer, Java provider, Pact Broker, Helm/Kubernetes.",
+  "scripts": {
+    "comment": "Each service owns its own dependencies. These are shortcuts; `make` is the real entry point.",
+    "test:consumer": "cd services/orders-web && bun test",
+    "dev:consumer": "cd services/orders-web && bun run dev"
+  }
+}

@@ -1,0 +1,12 @@
+# A single-node cluster is plenty for this demo — nothing here exercises
+# scheduling across nodes, and one node starts in a fraction of the time.
+#
+# No kubeadm patches: kind already removes the control-plane taint on a
+# single-node cluster, so workloads schedule fine. Patching `taints: []` in
+# looks equivalent but makes kind's own untaint step fail, because the taint it
+# tries to remove was never created.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: pact-demo
+nodes:
+  - role: control-plane

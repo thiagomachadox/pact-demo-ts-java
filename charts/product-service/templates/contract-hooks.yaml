@@ -1,0 +1,15 @@
+{{/*
+The provider's deployment gate and deployment record.
+
+For a provider, `can-i-deploy` asks: have I verified the contracts of every
+consumer currently live in this environment? Shipping a provider that has not
+is how you break consumers that never changed a line.
+
+All three resources come from the pact-contract-gate library chart, so the
+provider and the consumer are gated by exactly the same logic.
+*/}}
+{{ include "pactGate.secret" . }}
+---
+{{ include "pactGate.canIDeployJob" . }}
+---
+{{ include "pactGate.recordDeploymentJob" . }}

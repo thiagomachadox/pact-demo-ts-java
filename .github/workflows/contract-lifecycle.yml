@@ -1,0 +1,112 @@
+# =============================================================================
+# The full contract lifecycle, against a real broker
+# =============================================================================
+#
+# Spins up a throwaway Pact Broker with docker compose — the same compose file
+# you use locally — and runs the entire loop:
+#
+#   consumer tests -> publish -> provider verification -> can-i-deploy -> record
+#
+# It uses the same scripts as `make demo`, so if this workflow passes, the
+# instructions in the README are known to still work.
+
+name: Contract lifecycle
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lifecycle:
+    name: Publish, verify, gate
+    runs-on: ubuntu-latest
+
+    env:
+      PACT_BROKER_BASE_URL: http://localhost:9292
+      PACT_BROKER_USERNAME: pact
+      PACT_BROKER_PASSWORD: pact
+      DEPLOY_ENVIRONMENT: production
+      # Filing everything under the commit SHA is what makes can-i-deploy able
+      # to answer questions about this specific build rather than "latest".
+      GIT_COMMIT: ${{ github.sha }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.9"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Work out the branch name
+        # `github.ref_name` is the PR number on pull_request events, which is
+        # not a branch the broker should reason about. The head ref is.
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            echo "GIT_BRANCH=${{ github.head_ref }}" >> "$GITHUB_ENV"
+          else
+            echo "GIT_BRANCH=${{ github.ref_name }}" >> "$GITHUB_ENV"
+          fi
+
+      - name: Start the Pact Broker
+        run: |
+          docker compose up -d
+          ./scripts/wait-for-broker.sh
+
+      - name: Consumer contract tests
+        working-directory: services/orders-web
+        run: |
+          bun install --frozen-lockfile
+          bun run test:pact
+
+      - name: Publish the contract
+        run: ./scripts/publish-pacts.sh
+
+      - name: Provider verification
+        working-directory: services/product-service
+        run: ./gradlew pactVerifyBroker
+
+      # Providers deploy first. On a fresh environment the consumer's gate
+      # cannot pass until a verified provider version is actually recorded as
+      # deployed — that is the correct answer, not a race to work around.
+      - name: Can I deploy the provider?
+        run: ./scripts/can-i-deploy.sh product-service
+
+      - name: Record the provider deployment
+        run: ./scripts/record-deployment.sh product-service
+
+      - name: Can I deploy the consumer?
+        run: ./scripts/can-i-deploy.sh orders-web
+
+      - name: Record the consumer deployment
+        run: ./scripts/record-deployment.sh orders-web
+
+      # Proves the gate has teeth. A version the broker has never seen must be
+      # refused; if this step's inner command were to succeed, the gate would
+      # be decorative and the step fails loudly.
+      - name: The gate must refuse an unverified version
+        run: |
+          if ./scripts/can-i-deploy.sh orders-web "never-built-$GITHUB_SHA" 2>/dev/null; then
+            echo "::error::can-i-deploy approved a version that was never published."
+            exit 1
+          fi
+          echo "Gate correctly refused an unknown version."
+
+      - name: Broker logs on failure
+        if: failure()
+        run: docker compose logs pact-broker | tail -100
+
+      - name: Tear down
+        if: always()
+        run: docker compose down -v

@@ -1,0 +1,16 @@
+apiVersion: v2
+name: product-service
+description: >-
+  The Java (Spring Boot) provider — serves the product catalogue. Deployed as
+  its own release: independent deployability is the point of contract testing,
+  and bundling it with its consumer would quietly give that up.
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
+
+dependencies:
+  # A library chart supplying the can-i-deploy gate and the deployment record.
+  # `file://` needs `helm dependency build` once — `make helm-deps` does it.
+  - name: pact-contract-gate
+    version: 1.0.0
+    repository: "file://../pact-contract-gate"
